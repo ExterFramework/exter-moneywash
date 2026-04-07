@@ -3,6 +3,23 @@ objId = {}
 obj = nil
 lastCreateId = 0
 
+local function isValidPropPayload(prop)
+    if type(prop) ~= "table" then
+        return false
+    end
+
+    for _, allowedProp in pairs(Config.PropsAll) do
+        if tostring(allowedProp.hash) == tostring(prop.hash)
+            and allowedProp.itemType == prop.itemType
+            and allowedProp.propname == prop.propname
+            and allowedProp.itemname == prop.name then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- ⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛
 --                                                        EVENT                                                        
 -- ⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛⬛
@@ -90,6 +107,12 @@ AddEventHandler('exter-moneywash:createProp',function(prop,id)
     local identifier = GetPlayerCid(src)
     local propData = {} 
     local flag = false
+    local playerCache = nil
+
+    if not isValidPropPayload(prop) then
+        TriggerClientEvent('exter-moneywash:deleteLastProp', src)
+        return
+    end
 
     --eğer hiç data yoksa data oluştur ve itemin bilgisayar olup olmadığını kontrol et
     if cacheData == nil or #cacheData < 1 then
@@ -122,65 +145,65 @@ AddEventHandler('exter-moneywash:createProp',function(prop,id)
     for k,v in pairs(cacheData) do 
         if v.identifier == identifier then
             flag = true
+            playerCache = v
             propData = type(v.props) == 'string' and json.decode(v.props) or v.props or {}
+            break
         end
     end
 
     --eğer data varsa identifieri kontrol et , aynı identity varsa ve miner gelirse ekle desk gelirse uyar ve ekleme
     --2.blok eğer data varsa fakat identifier eşleşmiyorsa yeni bir data oluştur ve ilk itemin desk olmasını kontrol et
-    for k , v in pairs(cacheData) do 
-        if flag then 
-            if prop.itemType == "desk" then
-                Notify(src,Config.Notify["alreadyPc"]["text"],Config.Notify["alreadyPc"]["msgType"],Config.Notify["alreadyPc"]["length"])
-                TriggerClientEvent('exter-moneywash:deleteLastProp',src)
-                return
-            end
-
-            for x , y in pairs(v.props) do
-                if y.itemType == "desk" then
-                    local coords1 = y.position
-                    local coords2 = prop.position
-                    local distance = CalculateDistance(coords1, coords2)
-                    if distance < Config.MinerDistance then
-                        Notify(src,Config.Notify["minerSuccess"]["text"],Config.Notify["minerSuccess"]["msgType"],Config.Notify["minerSuccess"]["length"])
-                        table.insert(propData, prop)
-                        updateCacheDataForIdentifier(identifier, "props", propData)
-                        MySQL.Async.execute('UPDATE exter_moneywash SET `props` = @props WHERE identifier = @identifier', 
-                        {
-                            ['@props'] = json.encode(propData), 
-                            ['@identifier'] = identifier
-                        })
-                        TriggerClientEvent('exter-moneywash:setClient', -1, cacheData)
-                        return
-                    else 
-                        Notify(src,Config.Notify["minerControl"]["text"],Config.Notify["minerControl"]["msgType"],Config.Notify["minerControl"]["length"])
-                        TriggerClientEvent('exter-moneywash:deleteLastProp',src)
-                        return
-                    end 
-                end
-            end
-        else
-                
-            if prop.itemType ~= "desk" then
-                Notify(src,Config.Notify["firstItemControl"]["text"],Config.Notify["firstItemControl"]["msgType"],Config.Notify["firstItemControl"]["length"])
-                TriggerClientEvent('exter-moneywash:deleteLastProp',src)
-                return
-            end
-        
-            TriggerEvent('exter-moneywash:createUser', xPlayer,identifier)
-    
-            Wait(5000)
-    
-            table.insert(propData, prop)
-            updateCacheDataForIdentifier(identifier, "props", propData)
-            MySQL.Async.execute('UPDATE exter_moneywash SET `props` = @props WHERE identifier = @identifier', 
-            {
-                ['@props'] = json.encode(propData), 
-                ['@identifier'] = identifier
-            })
-            TriggerClientEvent('exter-moneywash:setClient', -1, cacheData)
+    if flag then 
+        if prop.itemType == "desk" then
+            Notify(src,Config.Notify["alreadyPc"]["text"],Config.Notify["alreadyPc"]["msgType"],Config.Notify["alreadyPc"]["length"])
+            TriggerClientEvent('exter-moneywash:deleteLastProp',src)
             return
         end
+
+        for x , y in pairs(propData) do
+            if y.itemType == "desk" then
+                local coords1 = y.position
+                local coords2 = prop.position
+                local distance = CalculateDistance(coords1, coords2)
+                if distance < Config.MinerDistance then
+                    Notify(src,Config.Notify["minerSuccess"]["text"],Config.Notify["minerSuccess"]["msgType"],Config.Notify["minerSuccess"]["length"])
+                    table.insert(propData, prop)
+                    updateCacheDataForIdentifier(identifier, "props", propData)
+                    MySQL.Async.execute('UPDATE exter_moneywash SET `props` = @props WHERE identifier = @identifier', 
+                    {
+                        ['@props'] = json.encode(propData), 
+                        ['@identifier'] = identifier
+                    })
+                    TriggerClientEvent('exter-moneywash:setClient', -1, cacheData)
+                    return
+                else 
+                    Notify(src,Config.Notify["minerControl"]["text"],Config.Notify["minerControl"]["msgType"],Config.Notify["minerControl"]["length"])
+                    TriggerClientEvent('exter-moneywash:deleteLastProp',src)
+                    return
+                end
+            end
+        end
+    else
+            
+        if prop.itemType ~= "desk" then
+            Notify(src,Config.Notify["firstItemControl"]["text"],Config.Notify["firstItemControl"]["msgType"],Config.Notify["firstItemControl"]["length"])
+            TriggerClientEvent('exter-moneywash:deleteLastProp',src)
+            return
+        end
+    
+        TriggerEvent('exter-moneywash:createUser', xPlayer,identifier)
+
+        Wait(5000)
+
+        table.insert(propData, prop)
+        updateCacheDataForIdentifier(identifier, "props", propData)
+        MySQL.Async.execute('UPDATE exter_moneywash SET `props` = @props WHERE identifier = @identifier', 
+        {
+            ['@props'] = json.encode(propData), 
+            ['@identifier'] = identifier
+        })
+        TriggerClientEvent('exter-moneywash:setClient', -1, cacheData)
+        return
     end
 end)
 
@@ -262,7 +285,7 @@ CreateCallback('exter-money:objUpdate', function(source, cb, obj,id)
                         ['@id'] = id
                     })
                     
-                    TriggerClientEvent('exter-money:setClient', -1, cacheData)
+                    TriggerClientEvent('exter-moneywash:setClient', -1, cacheData)
                     return cb(cacheData)
                 end
             end
@@ -352,12 +375,11 @@ CreateCallback('exter-moneywash:withdrawMoney', function(source,cb,data)
                 updateCacheData(v.id, "machine_data", {money = 0, cooling = machine.cooling, heating = machine.heating, performance = machine.performance, time = machine.time})
                 TriggerClientEvent('exter-moneywash:setClient', -1, cacheData)
                 AddMoney(source, 'cash', money , 'withdraw')
-                cb(true)
-        else
-            cb(false)
+                return cb(true)
         end
     end
 
+    cb(false)
 end)
 
 function calculateIncreaseValue(machineCount)
